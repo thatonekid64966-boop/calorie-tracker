@@ -1,0 +1,122 @@
+// All data lives in this phone's browser storage (localStorage). Nothing is sent anywhere.
+const KEY = 'calorieTracker.v1';
+
+const DEFAULT_STATE = {
+  version: 1,
+  profile: {
+    sex: 'male', age: 30,
+    heightUnit: 'in', heightFt: 5, heightIn: 10, heightCm: 178,
+    weightUnit: 'lb', weight: 170,
+    activity: 'light', goal: 'maintain',
+    split: { protein: 30, carbs: 40, fat: 30 },
+  },
+  targets: null, // filled on first run from the profile
+  targetsMode: 'calculated', // or 'manual'
+  log: {}, // { 'YYYY-MM-DD': [entry] }
+  favorites: [], // [{ id, kind: 'food'|'meal', name, items: [item], createdAt }]
+  recents: [], // [item] most recent first
+  settings: { usdaKey: '' },
+};
+
+let state = load();
+const listeners = new Set();
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return structuredClone(DEFAULT_STATE);
+    const parsed = JSON.parse(raw);
+    return { ...structuredClone(DEFAULT_STATE), ...parsed, settings: { ...DEFAULT_STATE.settings, ...(parsed.settings || {}) } };
+  } catch (e) {
+    console.error('Could not read saved data', e);
+    return structuredClone(DEFAULT_STATE);
+  }
+}
+
+export function save() {
+  localStorage.setItem(KEY, JSON.stringify(state));
+  listeners.forEach(fn => fn(state));
+}
+
+export function getState() { return state; }
+export function onChange(fn) { listeners.add(fn); }
+
+export function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+export function dayKey(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function parseDay(key) {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(y, m - 1, d);
+}
+
+export function shiftDay(key, n) {
+  const d = parseDay(key);
+  d.setDate(d.getDate() + n);
+  return dayKey(d);
+}
+
+// An "item" is a food with its nutrients already multiplied out for the amount eaten:
+// { name, brand?, amountLabel, nutrients: {kcal, protein, ...}, source }
+export function addEntry(day, meal, item) {
+  const entry = { id: uid(), meal, time: Date.now(), ...structuredClone(item) };
+  (state.log[day] ||= []).push(entry);
+  pushRecent(item);
+  save();
+  return entry;
+}
+
+export function updateEntry(day, id, patch) {
+  const list = state.log[day] || [];
+  const e = list.find(x => x.id === id);
+  if (e) Object.assign(e, patch);
+  save();
+}
+
+export function removeEntry(day, id) {
+  state.log[day] = (state.log[day] || []).filter(x => x.id !== id);
+  if (!state.log[day].length) delete state.log[day];
+  save();
+}
+
+function pushRecent(item) {
+  const sig = item.name + '|' + (item.amountLabel || '');
+  state.recents = [structuredClone(item), ...state.recents.filter(r => r.name + '|' + (r.amountLabel || '') !== sig)].slice(0, 30);
+}
+
+export function addFavorite(fav) {
+  state.favorites.unshift({ id: uid(), createdAt: Date.now(), ...structuredClone(fav) });
+  save();
+}
+
+export function removeFavorite(id) {
+  state.favorites = state.favorites.filter(f => f.id !== id);
+  save();
+}
+
+export function isFavoriteFood(item) {
+  return state.favorites.some(f => f.kind === 'food' && f.items[0]?.name === item.name && f.items[0]?.amountLabel === item.amountLabel);
+}
+
+export function exportData() {
+  return JSON.stringify(state, null, 2);
+}
+
+export function importData(text) {
+  const parsed = JSON.parse(text);
+  if (!parsed || typeof parsed !== 'object' || !parsed.log) throw new Error('This does not look like a calorie tracker backup.');
+  state = { ...structuredClone(DEFAULT_STATE), ...parsed };
+  save();
+}
+
+export function resetAll() {
+  state = structuredClone(DEFAULT_STATE);
+  save();
+}
