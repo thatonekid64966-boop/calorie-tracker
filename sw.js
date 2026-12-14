@@ -1,5 +1,5 @@
 // Keeps the app working offline. Food lookups always go to the network.
-const CACHE = 'calorie-tracker-v7';
+const CACHE = 'calorie-tracker-v8';
 const FILES = [
   './', 'index.html', 'css/styles.css', 'js/app.js', 'js/store.js', 'js/api.js', 'js/nutrients.js',
   'vendor/html5-qrcode.min.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png',

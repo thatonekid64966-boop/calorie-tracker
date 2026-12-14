@@ -519,9 +519,15 @@ function addBody() {
   if (a.mode === 'scan') {
     return `
       <p class="muted small">Point your camera at the barcode on a package. It works best in good light, held steady.</p>
-      <div id="reader"></div>
+      <div class="reader-wrap">
+        <div id="reader"></div>
+        <div class="scan-overlay" id="scan-overlay" hidden><div class="scan-box"><div class="scan-line"></div></div></div>
+      </div>
+      <div class="scan-live" id="scan-live" hidden><span class="pulse" aria-hidden="true"></span><span id="scan-live-text">Looking for a barcode…</span></div>
+      <div class="note" id="scan-help" hidden></div>
       <div class="btn-row">
         <button class="btn primary" id="start-scan">Start camera</button>
+        <button class="btn" id="stop-scan" hidden>Stop camera</button>
         <label class="btn">Use a photo<input type="file" id="scan-file" accept="image/*" capture="environment" hidden></label>
       </div>
       <form id="barcode-form" class="search-row">
@@ -663,6 +669,9 @@ function bindAddBody(sheet) {
 
 // ---------- barcode scanning ----------
 let scanner = null;
+let scanTimer = null;
+let scanUi = null; // updates the scan screen when the camera stops
+let found = false;
 
 function bindScan(sheet) {
   const status = $('#scan-status', sheet);
@@ -692,28 +701,72 @@ function bindScan(sheet) {
     if (code.length >= 6) handle(code);
   };
 
-  $('#start-scan', sheet).onclick = async () => {
+  const live = $('#scan-live', sheet), liveText = $('#scan-live-text', sheet), help = $('#scan-help', sheet);
+  const overlay = $('#scan-overlay', sheet), startBtn = $('#start-scan', sheet), stopBtn = $('#stop-scan', sheet);
+  const showScanning = on => {
+    live.hidden = !on; overlay.hidden = !on; stopBtn.hidden = !on; startBtn.hidden = on;
+    if (!on) { help.hidden = true; clearInterval(scanTimer); }
+  };
+  scanUi = showScanning;
+
+  startBtn.onclick = async () => {
     if (!window.Html5Qrcode) { status.textContent = 'Scanner is still loading, try again in a second.'; return; }
     const F = window.Html5QrcodeSupportedFormats;
+    status.textContent = '';
+    found = false;
+    scanner = new window.Html5Qrcode('reader', {
+      formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128],
+      experimentalFeatures: { useBarCodeDetectorIfSupported: true },
+      verbose: false,
+    });
+    const config = {
+      fps: 15,
+      qrbox: (w, h) => ({ width: Math.floor(Math.min(w * 0.85, 340)), height: Math.floor(Math.min(h * 0.45, 170)) }),
+      aspectRatio: 1.333,
+    };
+    const onCode = code => {
+      if (found) return;
+      found = true;
+      navigator.vibrate?.(60);
+      liveText.textContent = `✓ Got it: ${code}`;
+      handle(code);
+    };
+    startBtn.hidden = true;
+    liveText.textContent = 'Starting camera…';
+    live.hidden = false;
     try {
-      scanner = new window.Html5Qrcode('reader', {
-        formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128],
-        experimentalFeatures: { useBarCodeDetectorIfSupported: true },
-        verbose: false,
-      });
-      $('#start-scan', sheet).hidden = true;
-      status.textContent = 'Scanning…';
-      await scanner.start({ facingMode: 'environment' }, {
-        fps: 10,
-        qrbox: (w, h) => ({ width: Math.floor(Math.min(w * 0.85, 320)), height: Math.floor(Math.min(h * 0.5, 160)) }),
-        aspectRatio: 1.333,
-      }, code => handle(code), () => {});
+      try {
+        // Ask for a sharper picture: barcodes read much faster at higher resolution.
+        await scanner.start({ facingMode: 'environment' }, { ...config, videoConstraints: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } } }, onCode, () => {});
+      } catch {
+        await scanner.start({ facingMode: 'environment' }, config, onCode, () => {});
+      }
     } catch (e) {
-      $('#start-scan', sheet).hidden = false;
-      status.textContent = 'Could not open the camera. Allow camera access for this site in your phone settings, or use “Use a photo”.';
+      showScanning(false);
       scanner = null;
+      status.textContent = 'Could not open the camera. Allow camera access for this site in your phone settings, or use “Use a photo”.';
+      return;
     }
+    showScanning(true);
+    const started = Date.now();
+    const tick = () => {
+      if (found) return;
+      const secs = Math.floor((Date.now() - started) / 1000);
+      liveText.textContent = `Scanning… ${secs}s`;
+      if (secs >= 6 && help.hidden) {
+        help.hidden = false;
+        help.innerHTML = `<b>Not picking it up yet.</b> Try:<br>• Fit the barcode inside the box, lines going up and down<br>• Hold the phone about 6 inches (15 cm) away, then slowly move closer<br>• Use good light and tilt a little to avoid glare<br>• Hold still for a second`;
+      }
+      if (secs === 15) {
+        help.innerHTML += `<br><br><b>Still nothing.</b> Tap “Use a photo” to take a close, sharp picture instead, or type the number printed under the barcode.`;
+      }
+    };
+    clearInterval(scanTimer);
+    scanTimer = setInterval(tick, 1000);
+    tick();
   };
+
+  stopBtn.onclick = () => { stopScanner(); };
 
   $('#scan-file', sheet).onchange = async e => {
     const file = e.target.files[0];
@@ -733,6 +786,8 @@ function bindScan(sheet) {
 }
 
 async function stopScanner() {
+  clearInterval(scanTimer);
+  scanUi?.(false);
   if (!scanner) return;
   const s = scanner; scanner = null;
   try { await s.stop(); s.clear(); } catch {}
