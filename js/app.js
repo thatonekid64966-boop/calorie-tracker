@@ -526,12 +526,8 @@ function addBody() {
     return `
       <form id="quick-form" class="form">
         <label>Food name <input name="name" required placeholder="e.g. Homemade chili"></label>
-        <div class="two">
-          <label>Nutrition below is for (g) <input name="labelGrams" type="number" inputmode="decimal" placeholder="e.g. 100"></label>
-          <label>Grams I ate <input name="ateGrams" type="number" inputmode="decimal" placeholder="same"></label>
-        </div>
-        <p class="muted small" id="quick-calc">Optional: fill in grams and the app works out the calories and nutrients for the amount you ate. You can change the grams later too.</p>
-        <label id="amount-wrap">Amount (optional) <input name="amount" placeholder="e.g. 1 bowl"></label>
+        <label>Serving size in grams (from the label) <input name="servingGrams" type="number" inputmode="decimal" placeholder="e.g. 112"></label>
+        <h3 class="group-h">Nutrition for one serving</h3>
         <div class="two">
           <label>Calories <input name="kcal" type="number" inputmode="decimal" required></label>
           <label>Protein (g) <input name="protein" type="number" inputmode="decimal"></label>
@@ -544,6 +540,12 @@ function addBody() {
           <summary>More nutrients (fiber, sugar, sodium, vitamins…)</summary>
           ${NUTRIENTS.filter(n => n.group !== 'main').map(n => `<label class="tline"><span>${esc(n.label)}</span><span class="tin"><input name="${n.key}" type="number" inputmode="decimal"><span class="muted">${n.unit}</span></span></label>`).join('')}
         </details>
+        <h3 class="group-h">How much did you eat?</h3>
+        <div class="amount-row">
+          <input name="eaten" type="number" inputmode="decimal" step="any" value="1" aria-label="How much you ate">
+          <select name="eatenUnit"><option value="servings">servings</option><option value="grams">grams</option></select>
+        </div>
+        <p class="muted small" id="quick-calc"></p>
         <label class="check"><input type="checkbox" name="fav"> Also save to my saved foods</label>
         <button class="btn primary wide" type="submit">Add</button>
       </form>`;
@@ -641,26 +643,35 @@ function bindAddBody(sheet) {
         const v = parseFloat(f.elements[n.key]?.value);
         if (!isNaN(v)) entered[n.key] = v;
       }
-      const labelGrams = parseFloat(f.elements.labelGrams.value);
-      let ateGrams = parseFloat(f.elements.ateGrams.value);
-      if (!(labelGrams > 0)) return { nutrients: entered, amountLabel: f.elements.amount.value.trim() };
-      if (!(ateGrams > 0)) ateGrams = labelGrams;
-      const per100g = scaleNutrients(entered, 100 / labelGrams);
-      return { nutrients: scaleNutrients(per100g, ateGrams / 100), per100g, grams: ateGrams, amountLabel: `${fmt(ateGrams)} g`, labelGrams };
+      const sg = parseFloat(f.elements.servingGrams.value);
+      const qty = parseFloat(f.elements.eaten.value);
+      const unit = f.elements.eatenUnit.value;
+      if (!(qty > 0)) return { error: 'Enter how much you ate.' };
+      if (!(sg > 0)) {
+        if (unit === 'grams') return { error: 'Enter the serving size in grams first, so the app can work out your grams.' };
+        return { nutrients: entered, servings: qty, amountLabel: '1 serving', summaryAmount: `${fmt(qty)} serving${qty === 1 ? '' : 's'}` };
+      }
+      const per100g = scaleNutrients(entered, 100 / sg);
+      const grams = unit === 'grams' ? qty : Math.round(qty * sg * 10) / 10;
+      const servingsTxt = `${fmt(grams / sg)} serving${Math.abs(grams / sg - 1) < 0.005 ? '' : 's'}`;
+      return {
+        nutrients: scaleNutrients(per100g, grams / 100), per100g, grams, servingGrams: sg, servings: 1,
+        amountLabel: `${fmt(grams)} g`, summaryAmount: `${fmt(grams)} g (${servingsTxt})`,
+      };
     };
     qf.oninput = () => {
       const r = readQuick();
-      $('#amount-wrap', qf).hidden = !!r.grams;
-      $('#quick-calc', qf).innerHTML = r.grams
-        ? `You ate <b>${fmt(r.grams)} g</b>: <b>${Math.round(r.nutrients.kcal || 0)} kcal</b> · P ${fmt(r.nutrients.protein || 0, 'g')} g · C ${fmt(r.nutrients.carbs || 0, 'g')} g · F ${fmt(r.nutrients.fat || 0, 'g')} g`
-        : 'Optional: fill in grams and the app works out the calories and nutrients for the amount you ate. You can change the grams later too.';
+      const n = r.nutrients ? scaleNutrients(r.nutrients, r.servings || 1) : null;
+      $('#quick-calc', qf).innerHTML = r.error ? `<span class="warn">${esc(r.error)}</span>`
+        : `You ate <b>${esc(r.summaryAmount)}</b> = <b>${Math.round(n.kcal || 0)} kcal</b> · P ${fmt(n.protein || 0, 'g')} g · C ${fmt(n.carbs || 0, 'g')} g · F ${fmt(n.fat || 0, 'g')} g`;
     };
     qf.onsubmit = e => {
       e.preventDefault();
       const f = e.target;
       const r = readQuick();
-      const item = { name: f.elements.name.value.trim(), amountLabel: r.amountLabel, nutrients: r.nutrients, source: 'manual', servings: 1 };
-      if (r.grams) { item.per100g = r.per100g; item.grams = r.grams; }
+      if (r.error) { qf.oninput(); return; }
+      const item = { name: f.elements.name.value.trim(), amountLabel: r.amountLabel, nutrients: r.nutrients, source: 'manual', servings: r.servings || 1 };
+      if (r.grams) { item.per100g = r.per100g; item.grams = r.grams; item.servingGrams = r.servingGrams; }
       store.addEntry(a.day, a.meal, item);
       if (f.elements.fav.checked) store.addFavorite({ kind: 'food', name: item.name, items: [item] });
       toast(`Added ${item.name}`);
@@ -759,7 +770,7 @@ function openFood(food) {
     return {
       name: food.name, brand: food.brand, amountLabel: label, source: food.source, servings: 1,
       nutrients: scaleNutrients(food.per100g, grams / 100),
-      per100g: { ...food.per100g }, grams,
+      per100g: { ...food.per100g }, grams, ...(fav.unit !== -1 ? { servingGrams: food.portions[fav.unit].grams } : {}),
     };
   };
 
@@ -835,6 +846,7 @@ function openEntry(id) {
   // Gram mode: the food knows its nutrients per 100 g, so any number of grams can be worked out.
   let per100g = e.per100g || null;
   let grams = per100g ? Math.round((e.grams || 100) * servings * 10) / 10 : null;
+  let servingGrams = e.servingGrams || null;
 
   const current = () => (per100g ? scaleNutrients(per100g, (grams || 0) / 100) : scaleNutrients(e.nutrients, servings));
 
@@ -859,6 +871,9 @@ function openEntry(id) {
         <label class="form">Grams eaten
           <div class="stepper"><button data-g="-10" aria-label="10 grams less">−</button><input id="grams" type="number" inputmode="decimal" step="any" value="${grams}"><button data-g="10" aria-label="10 grams more">+</button></div>
         </label>
+        ${servingGrams ? `<label class="form">Or servings (1 serving = ${fmt(servingGrams)} g)
+          <div class="stepper"><button data-sv="-0.5" aria-label="Half a serving less">−</button><input id="sv" type="number" inputmode="decimal" step="any" value="${fmt(grams / servingGrams)}"><button data-sv="0.5" aria-label="Half a serving more">+</button></div>
+        </label>` : ''}
         <p class="muted small">${Math.round(per100g.kcal || 0)} kcal per 100 g</p>
       ` : `
         <div class="muted">${esc(e.amountLabel || '')}</div>
@@ -866,9 +881,9 @@ function openEntry(id) {
           <div class="stepper"><button data-s="-0.5" aria-label="Less">−</button><input id="servings" type="number" inputmode="decimal" step="any" value="${servings}"><button data-s="0.5" aria-label="More">+</button></div>
         </label>
         <details class="to-grams">
-          <summary>Change it by grams instead</summary>
-          <p class="muted small">How many grams were the numbers you typed in for? (Check the serving size on the label.)</p>
-          <div class="search-row"><input id="label-grams" type="number" inputmode="decimal" placeholder="e.g. 100"><button class="btn" id="use-grams">Use grams</button></div>
+          <summary>Set a serving size to change it by grams</summary>
+          <p class="muted small">What is one serving in grams? (Check the serving size on the label.)</p>
+          <div class="search-row"><input id="label-grams" type="number" inputmode="decimal" placeholder="e.g. 100"><button class="btn" id="use-grams">Use it</button></div>
         </details>
       `}
       <label class="form">Meal <select id="meal">${MEALS.map(m => `<option value="${m.id}" ${m.id === meal ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>
@@ -881,8 +896,14 @@ function openEntry(id) {
     const refreshNumbers = () => { $('#numbers', root).innerHTML = numbersHTML(); };
     if (per100g) {
       const gi = $('#grams', root);
-      gi.oninput = () => { const v = parseFloat(gi.value); if (v >= 0) { grams = v; refreshNumbers(); } };
-      $$('[data-g]', root).forEach(b => b.onclick = ev => { ev.preventDefault(); grams = Math.max(0, Math.round(((grams || 0) + +b.dataset.g) * 10) / 10); gi.value = grams; refreshNumbers(); });
+      const si = $('#sv', root);
+      const syncSv = () => { if (si) si.value = fmt(grams / servingGrams); };
+      gi.oninput = () => { const v = parseFloat(gi.value); if (v >= 0) { grams = v; syncSv(); refreshNumbers(); } };
+      $$('[data-g]', root).forEach(b => b.onclick = ev => { ev.preventDefault(); grams = Math.max(0, Math.round(((grams || 0) + +b.dataset.g) * 10) / 10); gi.value = grams; syncSv(); refreshNumbers(); });
+      if (si) {
+        si.oninput = () => { const v = parseFloat(si.value); if (v >= 0) { grams = Math.round(v * servingGrams * 10) / 10; gi.value = grams; refreshNumbers(); } };
+        $$('[data-sv]', root).forEach(b => b.onclick = ev => { ev.preventDefault(); const v = Math.max(0, Math.round((grams / servingGrams + +b.dataset.sv) * 2) / 2); grams = Math.round(v * servingGrams * 10) / 10; gi.value = grams; syncSv(); refreshNumbers(); });
+      }
     } else {
       $$('[data-s]', root).forEach(b => b.onclick = ev => { ev.preventDefault(); servings = Math.max(0.25, Math.round((servings + +b.dataset.s) * 100) / 100); draw(); });
       $('#servings', root).onchange = ev => { const v = parseFloat(ev.target.value); if (v > 0) { servings = v; draw(); } };
@@ -891,6 +912,7 @@ function openEntry(id) {
         const lg = parseFloat($('#label-grams', root).value);
         if (!(lg > 0)) { $('#label-grams', root).focus(); return; }
         per100g = scaleNutrients(e.nutrients, 100 / lg);
+        servingGrams = lg;
         grams = Math.round(lg * servings * 10) / 10;
         draw();
         $('#grams', root).focus();
@@ -905,7 +927,7 @@ function openEntry(id) {
     };
     $('#fav', root).onclick = () => {
       const it = per100g
-        ? { name: e.name, brand: e.brand, amountLabel: `${fmt(grams)} g`, nutrients: current(), per100g: { ...per100g }, grams, source: e.source, servings: 1 }
+        ? { name: e.name, brand: e.brand, amountLabel: `${fmt(grams)} g`, nutrients: current(), per100g: { ...per100g }, grams, servingGrams, source: e.source, servings: 1 }
         : { name: e.name, brand: e.brand, amountLabel: (servings !== 1 ? servings + ' × ' : '') + (e.amountLabel || ''), nutrients: current(), source: e.source, servings: 1 };
       store.addFavorite({ kind: 'food', name: e.name, items: [it] });
       $('#fav', root).textContent = '★ Saved';
@@ -913,7 +935,7 @@ function openEntry(id) {
     $('#done', root).onclick = () => {
       if (per100g) {
         if (!(grams > 0)) { $('#grams', root).focus(); return; }
-        store.updateEntry(day, e.id, { per100g, grams, nutrients: current(), servings: 1, amountLabel: `${fmt(grams)} g`, meal });
+        store.updateEntry(day, e.id, { per100g, grams, servingGrams, nutrients: current(), servings: 1, amountLabel: `${fmt(grams)} g`, meal });
       } else {
         store.updateEntry(day, e.id, { servings, meal });
       }
@@ -934,7 +956,7 @@ function saveMealFavorite(mealId) {
   $('#meal-name', sheet).select();
   $('#save', sheet).onclick = () => {
     const name = $('#meal-name', sheet).value.trim() || mealLabel(mealId);
-    const items = list.map(e => ({ name: e.name, brand: e.brand, amountLabel: e.amountLabel, nutrients: e.nutrients, servings: e.servings || 1, source: e.source, ...(e.per100g ? { per100g: e.per100g, grams: e.grams } : {}) }));
+    const items = list.map(e => ({ name: e.name, brand: e.brand, amountLabel: e.amountLabel, nutrients: e.nutrients, servings: e.servings || 1, source: e.source, ...(e.per100g ? { per100g: e.per100g, grams: e.grams, servingGrams: e.servingGrams } : {}) }));
     store.addFavorite({ kind: 'meal', name, items });
     closeAllSheets();
     toast(`Saved “${name}”. Log it in one tap from ★ Saved.`);
