@@ -1,5 +1,5 @@
 // Keeps the app working offline. Food lookups always go to the network.
-const CACHE = 'calorie-tracker-v9';
+const CACHE = 'calorie-tracker-v10';
 const FILES = [
   './', 'index.html', 'css/styles.css', 'js/app.js', 'js/store.js', 'js/api.js', 'js/nutrients.js',
   'vendor/html5-qrcode.min.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png',
@@ -17,8 +17,10 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  // Always check GitHub for a newer copy (it otherwise lets phones reuse files for 10 minutes).
+  const fresh = new Request(e.request.url, { cache: 'no-cache', credentials: 'same-origin' });
   e.respondWith(
-    fetch(e.request).then(res => {
+    fetch(fresh).then(res => {
       const copy = res.clone();
       caches.open(CACHE).then(c => c.put(e.request, copy));
       return res;
