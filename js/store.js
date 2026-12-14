@@ -102,7 +102,16 @@ export function removeFavorite(id) {
 }
 
 export function isFavoriteFood(item) {
-  return state.favorites.some(f => f.kind === 'food' && f.items[0]?.name === item.name && f.items[0]?.amountLabel === item.amountLabel);
+  return state.favorites.some(f => f.kind === 'food' && f.items[0]?.name === item.name && (f.items[0]?.brand || '') === (item.brand || ''));
+}
+
+// A food typed in by hand replaces an older saved one with the same name.
+export function saveTypedFood(item) {
+  const i = state.favorites.findIndex(f => f.kind === 'food' && f.items[0]?.source === 'Typed in' && f.name.toLowerCase() === item.name.toLowerCase());
+  const fav = { id: i >= 0 ? state.favorites[i].id : uid(), createdAt: Date.now(), kind: 'food', name: item.name, items: [structuredClone(item)] };
+  if (i >= 0) state.favorites.splice(i, 1);
+  state.favorites.unshift(fav);
+  save();
 }
 
 export function exportData() {

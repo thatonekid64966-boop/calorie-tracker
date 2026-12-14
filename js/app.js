@@ -334,24 +334,29 @@ function itemsTotal(items) { return entryTotals(items); }
 
 function renderFavorites() {
   const favs = S().favorites;
-  return `
-  <header class="page-head"><h1>Saved foods &amp; meals</h1></header>
-  ${favs.length ? '' : `<section class="card"><p>Nothing saved yet.</p><p class="muted">Tap ☆ on any food to save it, or use “Save as meal” on a meal with two or more foods. Saved items can be logged in one tap.</p></section>`}
-  ${favs.map(f => {
+  const foods = favs.filter(f => f.kind === 'food');
+  const meals = favs.filter(f => f.kind === 'meal');
+  const card = f => {
     const tot = itemsTotal(f.items);
+    const isMeal = f.kind === 'meal';
     return `<section class="card fav">
       <div class="fav-main">
-        <div><div class="entry-name">${f.kind === 'meal' ? '🍽 ' : ''}${esc(f.name)}</div>
-        <div class="muted small">${f.kind === 'meal' ? f.items.length + ' foods' : esc(f.items[0]?.amountLabel || '')} · ${Math.round(tot.kcal || 0)} kcal · P ${fmt(tot.protein || 0, 'g')} · C ${fmt(tot.carbs || 0, 'g')} · F ${fmt(tot.fat || 0, 'g')}</div>
-        ${f.kind === 'meal' ? `<div class="muted small">${f.items.map(i => esc(i.name)).join(', ')}</div>` : ''}</div>
+        <div class="entry-name">${isMeal ? '🍽 ' : ''}${esc(f.name)}</div>
+        <div class="muted small">${isMeal ? f.items.length + ' foods' : esc(f.items[0]?.amountLabel || '')} · ${Math.round(tot.kcal || 0)} kcal · P ${fmt(tot.protein || 0, 'g')} · C ${fmt(tot.carbs || 0, 'g')} · F ${fmt(tot.fat || 0, 'g')}</div>
+        ${isMeal ? `<div class="muted small">${f.items.map(i => esc(i.name)).join(', ')}</div>` : ''}
       </div>
-      <div class="fav-actions">
-        <button class="btn small primary" data-act="log-fav" data-id="${f.id}">Log to ${mealLabel(defaultMeal())}</button>
-        <button class="btn small" data-act="log-fav-pick" data-id="${f.id}">Other meal…</button>
-        <button class="btn small ghost" data-act="del-fav" data-id="${f.id}" aria-label="Delete">Delete</button>
+      <div class="meal-btns">
+        ${MEALS.map(m => `<button class="btn small" data-act="fav-meal" data-id="${f.id}" data-meal="${m.id}">+ ${m.label}</button>`).join('')}
       </div>
+      <button class="link danger-link" data-act="del-fav" data-id="${f.id}">Delete</button>
     </section>`;
-  }).join('')}
+  };
+  return `
+  <header class="page-head"><h1>Saved foods &amp; meals</h1></header>
+  <button class="btn primary wide" data-act="new-food">+ New food</button>
+  ${favs.length ? '' : `<section class="card"><p>Nothing saved yet.</p><p class="muted">Tap “+ New food” to type one in, or tap ☆ on any food you search or scan. Use “Save as meal” on a meal with two or more foods to save the whole meal.</p></section>`}
+  ${foods.length ? `<h3 class="group-h">Foods · tap a meal, then choose how much</h3>${foods.map(card).join('')}` : ''}
+  ${meals.length ? `<h3 class="group-h">Meals · logged in one tap</h3>${meals.map(card).join('')}` : ''}
   <div class="spacer"></div>`;
 }
 
@@ -540,8 +545,8 @@ function addBody() {
           <summary>More nutrients (fiber, sugar, sodium, vitamins…)</summary>
           ${NUTRIENTS.filter(n => n.group !== 'main').map(n => `<label class="tline"><span>${esc(n.label)}</span><span class="tin"><input name="${n.key}" type="number" inputmode="decimal"><span class="muted">${n.unit}</span></span></label>`).join('')}
         </details>
-        <p class="muted small">Next you'll choose how much you ate, in servings or grams, and can ☆ save the food for next time.</p>
-        <button class="btn primary wide" type="submit">Next: how much I ate</button>
+        <p class="muted small">The food is saved to ★ Saved so you can log it any time. You'll pick how much you ate (servings or grams) when you log it.</p>
+        <button class="btn primary wide" type="submit">Save food</button>
       </form>`;
   }
   // saved
@@ -642,11 +647,12 @@ function bindAddBody(sheet) {
       }
       const name = f.elements.name.value.trim();
       const sg = parseFloat(f.elements.servingGrams.value);
-      if (sg > 0) {
-        openFood({ name, source: 'Typed in', per100g: scaleNutrients(perServing, 100 / sg), portions: [{ label: `serving (${fmt(sg)} g)`, grams: sg }] });
-      } else {
-        openFood({ name, source: 'Typed in', perServing, portions: [{ label: 'serving' }] });
-      }
+      const food = sg > 0
+        ? { name, source: 'Typed in', per100g: scaleNutrients(perServing, 100 / sg), portions: [{ label: `serving (${fmt(sg)} g)`, grams: sg }] }
+        : { name, source: 'Typed in', perServing, portions: [{ label: 'serving' }] };
+      store.saveTypedFood(savedVersion(food));
+      // Keep the form filled in the background, but move on to logging it.
+      openFood(food, null, { note: `✓ Saved to your saved foods. Log it now, or close this and add it later from ★ Saved.` });
     };
   }
   if (a.mode === 'scan') bindScan(sheet);
@@ -730,6 +736,20 @@ async function stopScanner() {
 }
 
 // ---------- food detail sheet ----------
+// What gets stored in Saved foods: one serving (or 100 g when there is no serving size).
+function savedVersion(food) {
+  if (food.perServing) {
+    const label = food.portions[0].label;
+    return { name: food.name, brand: food.brand, amountLabel: label, source: food.source, servings: 1, nutrients: { ...food.perServing }, servingNutrients: { ...food.perServing }, servingLabel: label, servingQty: 1 };
+  }
+  const p = food.portions[0];
+  const grams = p?.grams || 100;
+  return {
+    name: food.name, brand: food.brand, amountLabel: p ? `1 ${p.label}` : '100 g', source: food.source, servings: 1,
+    nutrients: scaleNutrients(food.per100g, grams / 100), per100g: { ...food.per100g }, grams, ...(p?.grams ? { servingGrams: p.grams } : {}),
+  };
+}
+
 // Rebuild a food from something already logged or saved, so its amount can be chosen again.
 function foodFromItem(item) {
   const base = { name: item.name, brand: item.brand, source: item.source === 'manual' ? 'Typed in' : (item.source || '') };
@@ -748,8 +768,9 @@ function foodFromItem(item) {
 }
 
 // food.perServing (instead of per100g) means we only know one serving, not its weight: no grams option.
-function openFood(food, start) {
+function openFood(food, start, opts = {}) {
   const fav = start ? { ...start } : { qty: food.portions.length ? 1 : 100, unit: food.portions.length ? 0 : -1 };
+  const ctx = { meal: opts.meal || ui.add.meal || defaultMeal(), day: opts.day || ui.add.day || store.dayKey() };
   const sheet = openSheet(`<div class="food-sheet"></div>`);
   const root = $('.food-sheet', sheet);
 
@@ -778,10 +799,13 @@ function openFood(food, start) {
       <div class="sheet-head"><button class="icon-btn" data-close aria-label="Back">‹</button><span class="muted small">${esc(food.source)}</span></div>
       <h2 class="food-title">${esc(food.name)}</h2>
       ${food.brand ? `<div class="muted">${esc(food.brand)}${food.packageSize ? ' · ' + esc(food.packageSize) : ''}</div>` : ''}
+      ${opts.note ? `<p class="note">${esc(opts.note)}</p>` : ''}
+      <h3 class="group-h">How much did you eat?</h3>
       <div class="amount-row">
         <input id="qty" type="number" inputmode="decimal" value="${fav.qty}" min="0" step="any" aria-label="Amount">
         <select id="unit">${food.portions.map((p, i) => `<option value="${i}" ${i === fav.unit ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}${food.perServing ? '' : `<option value="-1" ${fav.unit === -1 ? 'selected' : ''}>grams</option>`}</select>
       </div>
+      <label class="form meal-pick">Meal <select id="food-meal">${MEALS.map(m => `<option value="${m.id}" ${m.id === ctx.meal ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>
       <div class="food-macros">
         <div><b id="fk">${Math.round(n.kcal || 0)}</b><span class="muted small">kcal</span></div>
         <div><b>${fmt(n.protein || 0, 'g')}g</b><span class="muted small"><i class="dot s1"></i>protein</span></div>
@@ -793,7 +817,7 @@ function openFood(food, start) {
       </details>` : `<p class="muted small">This food only lists calories and macros.</p>`}
       <div class="btn-row sticky-actions">
         <button class="btn" id="fav-btn">${store.isFavoriteFood(it) ? '★ Saved' : '☆ Save'}</button>
-        <button class="btn primary grow" id="add-btn">Add to ${mealLabel(ui.add.meal)}</button>
+        <button class="btn primary grow" id="add-btn">Add to ${mealLabel(ctx.meal)}</button>
       </div>`;
     $('#qty', root).oninput = e => { const v = parseFloat(e.target.value); if (!isNaN(v)) { fav.qty = v; refresh(); } };
     $('#unit', root).onchange = e => {
@@ -803,16 +827,18 @@ function openFood(food, start) {
       fav.unit = u;
       draw();
     };
+    $('#food-meal', root).onchange = e => { ctx.meal = e.target.value; ui.add.meal = ctx.meal; $('#add-btn', root).textContent = `Add to ${mealLabel(ctx.meal)}`; };
     $('#add-btn', root).onclick = () => {
       const it2 = item();
-      store.addEntry(ui.add.day, ui.add.meal, it2);
-      toast(`Added ${it2.name}`);
+      if (!(fav.qty > 0)) { $('#qty', root).focus(); return; }
+      store.addEntry(ctx.day, ctx.meal, it2);
+      toast(`Added ${it2.name} to ${mealLabel(ctx.meal)}`);
       closeAllSheets(); render();
     };
     $('#fav-btn', root).onclick = () => {
       const it2 = item();
       if (store.isFavoriteFood(it2)) return;
-      store.addFavorite({ kind: 'food', name: it2.name, items: [it2] });
+      store.addFavorite({ kind: 'food', name: it2.name, items: [savedVersion(food)] });
       $('#fav-btn', root).textContent = '★ Saved';
       toast('Saved. Find it under ★ Saved.');
     };
@@ -959,13 +985,6 @@ function saveMealFavorite(mealId) {
   };
 }
 
-function pickMealThen(fn) {
-  const sheet = openSheet(`<div class="pad"><h2>Log to which meal?</h2>
-    ${MEALS.map(m => `<button class="row-btn" data-m="${m.id}">${m.label}</button>`).join('')}
-    <button class="btn wide" data-close>Cancel</button></div>`);
-  $$('[data-m]', sheet).forEach(b => b.onclick = () => { closeAllSheets(); fn(b.dataset.m); });
-}
-
 // ---------- sheets & toast ----------
 function openSheet(html, { full = false, onClose } = {}) {
   const wrap = document.createElement('div');
@@ -984,7 +1003,7 @@ function openSheet(html, { full = false, onClose } = {}) {
 function closeSheet(wrap) {
   wrap._onClose?.();
   wrap.remove();
-  if (!$('#sheets').children.length) document.body.classList.remove('noscroll');
+  if (!$('#sheets').children.length) { document.body.classList.remove('noscroll'); render(); }
 }
 
 function closeAllSheets() {
@@ -1019,8 +1038,15 @@ function bindView() {
       case 'prev-week': ui.weekEnd = store.shiftDay(ui.weekEnd, -7); render(); break;
       case 'next-week': ui.weekEnd = store.shiftDay(ui.weekEnd, 7); if (ui.weekEnd > store.dayKey()) ui.weekEnd = store.dayKey(); render(); break;
       case 'goto-day': ui.day = el.dataset.day; setTab('today'); break;
-      case 'log-fav': logFavorite(s.favorites.find(f => f.id === el.dataset.id), defaultMeal(), store.dayKey()); break;
-      case 'log-fav-pick': { const f = s.favorites.find(x => x.id === el.dataset.id); pickMealThen(m => logFavorite(f, m, store.dayKey())); break; }
+      case 'fav-meal': {
+        const f = s.favorites.find(x => x.id === el.dataset.id);
+        if (f.kind === 'food' && f.items.length === 1) {
+          const { food, start } = foodFromItem(f.items[0]);
+          openFood({ ...food, name: f.name }, start, { meal: el.dataset.meal, day: store.dayKey() });
+        } else logFavorite(f, el.dataset.meal, store.dayKey());
+        break;
+      }
+      case 'new-food': openAdd(defaultMeal(), 'quick'); break;
       case 'del-fav': {
         const f = s.favorites.find(x => x.id === el.dataset.id);
         store.removeFavorite(f.id); render();

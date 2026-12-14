@@ -234,3 +234,7 @@ details summary { cursor: pointer; font-weight: 600; padding: 8px 0; color: var(
 }
 .toast[hidden] { display: none; }
 .toast button { background: none; border: 0; color: #8ec5ff; font-weight: 700; padding: 4px; }
+.meal-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+.danger-link { color: var(--danger); font-weight: 500; font-size: 14px; }
+.note { background: var(--track); border-radius: 10px; padding: 8px 10px; font-size: 14px; margin: 10px 0 0; }
+.meal-pick { margin-top: 10px; }
