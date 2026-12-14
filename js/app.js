@@ -519,11 +519,8 @@ function addBody() {
   if (a.mode === 'scan') {
     return `
       <p class="muted small">Point your camera at the barcode on a package. It works best in good light, held steady.</p>
-      <div class="reader-wrap">
-        <div id="reader"></div>
-        <div class="scan-overlay" id="scan-overlay" hidden><div class="scan-box"><div class="scan-line"></div></div></div>
-      </div>
-      <div class="scan-live" id="scan-live" hidden><span class="pulse" aria-hidden="true"></span><span id="scan-live-text">Looking for a barcode…</span></div>
+      <div class="scan-live" id="scan-live" role="status" hidden><span class="throbber" aria-hidden="true"></span><span id="scan-live-text">Looking for a barcode…</span></div>
+      <div id="reader"></div>
       <div class="note" id="scan-help" hidden></div>
       <div class="btn-row">
         <button class="btn primary" id="start-scan">Start camera</button>
@@ -702,9 +699,9 @@ function bindScan(sheet) {
   };
 
   const live = $('#scan-live', sheet), liveText = $('#scan-live-text', sheet), help = $('#scan-help', sheet);
-  const overlay = $('#scan-overlay', sheet), startBtn = $('#start-scan', sheet), stopBtn = $('#stop-scan', sheet);
+  const startBtn = $('#start-scan', sheet), stopBtn = $('#stop-scan', sheet);
   const showScanning = on => {
-    live.hidden = !on; overlay.hidden = !on; stopBtn.hidden = !on; startBtn.hidden = on;
+    live.hidden = !on; stopBtn.hidden = !on; startBtn.hidden = on;
     if (!on) { help.hidden = true; clearInterval(scanTimer); }
   };
   scanUi = showScanning;
