@@ -345,18 +345,21 @@ function renderFavorites() {
         <div class="muted small">${isMeal ? f.items.length + ' foods' : esc(f.items[0]?.amountLabel || '')} · ${Math.round(tot.kcal || 0)} kcal · P ${fmt(tot.protein || 0, 'g')} · C ${fmt(tot.carbs || 0, 'g')} · F ${fmt(tot.fat || 0, 'g')}</div>
         ${isMeal ? `<div class="muted small">${f.items.map(i => esc(i.name)).join(', ')}</div>` : ''}
       </div>
-      <div class="meal-btns">
-        ${MEALS.map(m => `<button class="btn small" data-act="fav-meal" data-id="${f.id}" data-meal="${m.id}">+ ${m.label}</button>`).join('')}
+      <div class="fav-actions">
+        <button class="btn small primary" data-act="log-menu" data-id="${f.id}" aria-expanded="${ui.logMenu === f.id}">Log ${ui.logMenu === f.id ? '▴' : '▾'}</button>
+        <button class="link danger-link" data-act="del-fav" data-id="${f.id}">Delete</button>
       </div>
-      <button class="link danger-link" data-act="del-fav" data-id="${f.id}">Delete</button>
+      ${ui.logMenu === f.id ? `<div class="log-menu" role="menu">
+        ${MEALS.map(m => `<button role="menuitem" data-act="fav-meal" data-id="${f.id}" data-meal="${m.id}">${m.label}</button>`).join('')}
+      </div>` : ''}
     </section>`;
   };
   return `
   <header class="page-head"><h1>Saved foods &amp; meals</h1></header>
   <button class="btn primary wide" data-act="new-food">+ New food</button>
   ${favs.length ? '' : `<section class="card"><p>Nothing saved yet.</p><p class="muted">Tap “+ New food” to type one in, or tap ☆ on any food you search or scan. Use “Save as meal” on a meal with two or more foods to save the whole meal.</p></section>`}
-  ${foods.length ? `<h3 class="group-h">Foods · tap a meal, then choose how much</h3>${foods.map(card).join('')}` : ''}
-  ${meals.length ? `<h3 class="group-h">Meals · logged in one tap</h3>${meals.map(card).join('')}` : ''}
+  ${foods.length ? `<h3 class="group-h">Foods</h3>${foods.map(card).join('')}` : ''}
+  ${meals.length ? `<h3 class="group-h">Meals</h3>${meals.map(card).join('')}` : ''}
   <div class="spacer"></div>`;
 }
 
@@ -1038,7 +1041,9 @@ function bindView() {
       case 'prev-week': ui.weekEnd = store.shiftDay(ui.weekEnd, -7); render(); break;
       case 'next-week': ui.weekEnd = store.shiftDay(ui.weekEnd, 7); if (ui.weekEnd > store.dayKey()) ui.weekEnd = store.dayKey(); render(); break;
       case 'goto-day': ui.day = el.dataset.day; setTab('today'); break;
+      case 'log-menu': ui.logMenu = ui.logMenu === el.dataset.id ? null : el.dataset.id; render(); break;
       case 'fav-meal': {
+        ui.logMenu = null;
         const f = s.favorites.find(x => x.id === el.dataset.id);
         if (f.kind === 'food' && f.items.length === 1) {
           const { food, start } = foodFromItem(f.items[0]);

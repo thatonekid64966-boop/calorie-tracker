@@ -238,3 +238,8 @@ details summary { cursor: pointer; font-weight: 600; padding: 8px 0; color: var(
 .danger-link { color: var(--danger); font-weight: 500; font-size: 14px; }
 .note { background: var(--track); border-radius: 10px; padding: 8px 10px; font-size: 14px; margin: 10px 0 0; }
 .meal-pick { margin-top: 10px; }
+.fav-actions { align-items: center; justify-content: space-between; }
+.fav-actions .btn.primary { min-width: 96px; }
+.log-menu { margin-top: 8px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.log-menu button { display: block; width: 100%; text-align: left; background: var(--card); border: 0; border-top: 1px solid var(--line); padding: 12px 14px; min-height: 46px; font-weight: 600; }
+.log-menu button:first-child { border-top: 0; }
