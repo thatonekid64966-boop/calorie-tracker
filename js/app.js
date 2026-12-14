@@ -753,6 +753,11 @@ function savedVersion(food) {
   };
 }
 
+// Turn any logged or saved item into the "one serving" form that Saved foods should hold.
+function normalizeSaved(item) {
+  return savedVersion(foodFromItem(item).food);
+}
+
 // Rebuild a food from something already logged or saved, so its amount can be chosen again.
 function foodFromItem(item) {
   const base = { name: item.name, brand: item.brand, source: item.source === 'manual' ? 'Typed in' : (item.source || '') };
@@ -951,10 +956,9 @@ function openEntry(id) {
       toast(`Deleted ${e.name}`, () => { (S().log[day] ||= []).push(copy); store.save(); render(); });
     };
     $('#fav', root).onclick = () => {
-      const it = per100g
-        ? { name: e.name, brand: e.brand, amountLabel: `${fmt(grams)} g`, nutrients: current(), per100g: { ...per100g }, grams, servingGrams, source: e.source, servings: 1 }
-        : { name: e.name, brand: e.brand, amountLabel: (servings !== 1 ? servings + ' × ' : '') + (e.amountLabel || ''), nutrients: current(), source: e.source, servings: 1 };
-      store.addFavorite({ kind: 'food', name: e.name, items: [it] });
+      // Save the food itself (one serving), never the amount eaten this time.
+      const asItem = per100g ? { ...e, per100g, grams, servingGrams, servings: 1 } : e;
+      if (!store.isFavoriteFood(e)) store.addFavorite({ kind: 'food', name: e.name, items: [normalizeSaved(asItem)] });
       $('#fav', root).textContent = '★ Saved';
     };
     $('#done', root).onclick = () => {
@@ -1120,6 +1124,17 @@ function downloadBackup() {
 
 // ---------- boot ----------
 ensureTargets();
+// Older versions could save a food at the amount eaten instead of its serving size. Fix those once.
+(function fixSavedFoods() {
+  let changed = false;
+  for (const f of S().favorites) {
+    const it = f.items[0];
+    if (f.kind !== 'food' || !it) continue;
+    const off = it.servingGrams ? Math.abs((it.grams || 0) * (it.servings || 1) - it.servingGrams) > 0.01 : (it.servings || 1) !== 1 || (it.servingQty || 1) !== 1;
+    if (off) { f.items = [{ ...normalizeSaved(it), name: it.name }]; changed = true; }
+  }
+  if (changed) store.save();
+})();
 $$('.tabbar [data-tab]').forEach(b => b.onclick = () => setTab(b.dataset.tab));
 $('#fab').onclick = () => openAdd(defaultMeal());
 render();
