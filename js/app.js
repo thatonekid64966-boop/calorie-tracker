@@ -2,6 +2,7 @@ import { NUTRIENTS, BY_KEY, GROUPS, ACTIVITY, GOALS, calculateTargets, addNutrie
 import * as store from './store.js';
 import { searchUSDA, searchOFF, lookupBarcode } from './api.js';
 
+const APP_VERSION = 12; // shown on the Targets page; bump with each update
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -442,7 +443,7 @@ function renderSettings() {
     </div>
     <button class="btn ghost danger" data-act="reset-all">Erase all data</button>
   </section>
-  <p class="muted small center">Food data from USDA FoodData Central and Open Food Facts (openfoodfacts.org, ODbL).</p>
+  <p class="muted small center">Food data from USDA FoodData Central and Open Food Facts (openfoodfacts.org, ODbL).<br>App version ${APP_VERSION}</p>
   <div class="spacer"></div>`;
 }
 
@@ -852,10 +853,23 @@ function openFood(food, start, opts = {}) {
     };
   };
 
+  const numbersHTML = () => {
+    const n = item().nutrients;
+    const has = NUTRIENTS.filter(x => x.group !== 'main' && n[x.key] != null);
+    return `<div class="food-macros">
+        <div><b id="fk">${Math.round(n.kcal || 0)}</b><span class="muted small">kcal</span></div>
+        <div><b>${fmt(n.protein || 0, 'g')}g</b><span class="muted small"><i class="dot s1"></i>protein</span></div>
+        <div><b>${fmt(n.carbs || 0, 'g')}g</b><span class="muted small"><i class="dot s2"></i>carbs</span></div>
+        <div><b>${fmt(n.fat || 0, 'g')}g</b><span class="muted small"><i class="dot s3"></i>fat</span></div>
+      </div>
+      ${has.length ? `<details class="food-more" ${moreOpen ? 'open' : ''}><summary>${has.length} more nutrients</summary>
+        <table class="table">${has.map(x => `<tr><td>${esc(x.label)}</td><td>${fmt(n[x.key], x.unit)} ${x.unit}</td><td class="muted">${S().targets[x.key] ? Math.round((n[x.key] / S().targets[x.key]) * 100) + '%' : ''}</td></tr>`).join('')}</table>
+      </details>` : `<p class="muted small">This food only lists calories and macros.</p>`}`;
+  };
+  let moreOpen = false;
+
   const draw = () => {
     const it = item();
-    const n = it.nutrients;
-    const has = NUTRIENTS.filter(x => x.group !== 'main' && n[x.key] != null);
     root.innerHTML = `
       <div class="sheet-head"><button class="icon-btn" data-close aria-label="Back">‹</button><span class="muted small">${esc(food.source)}</span></div>
       <h2 class="food-title">${esc(food.name)}</h2>
@@ -863,24 +877,16 @@ function openFood(food, start, opts = {}) {
       ${opts.note ? `<p class="note">${esc(opts.note)}</p>` : ''}
       <h3 class="group-h">How much did you eat?</h3>
       <div class="amount-row">
-        <input id="qty" type="number" inputmode="decimal" value="${fav.qty}" min="0" step="any" aria-label="Amount">
+        <input id="qty" type="number" inputmode="decimal" value="${fav.qty}" min="0" step="any" aria-label="Amount" onfocus="this.select()">
         <select id="unit">${food.portions.map((p, i) => `<option value="${i}" ${i === fav.unit ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}${food.perServing ? '' : `<option value="-1" ${fav.unit === -1 ? 'selected' : ''}>grams</option>`}</select>
       </div>
       <label class="form meal-pick">Meal <select id="food-meal">${MEALS.map(m => `<option value="${m.id}" ${m.id === ctx.meal ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>
-      <div class="food-macros">
-        <div><b id="fk">${Math.round(n.kcal || 0)}</b><span class="muted small">kcal</span></div>
-        <div><b>${fmt(n.protein || 0, 'g')}g</b><span class="muted small"><i class="dot s1"></i>protein</span></div>
-        <div><b>${fmt(n.carbs || 0, 'g')}g</b><span class="muted small"><i class="dot s2"></i>carbs</span></div>
-        <div><b>${fmt(n.fat || 0, 'g')}g</b><span class="muted small"><i class="dot s3"></i>fat</span></div>
-      </div>
-      ${has.length ? `<details class="food-more"><summary>${has.length} more nutrients</summary>
-        <table class="table">${has.map(x => `<tr><td>${esc(x.label)}</td><td>${fmt(n[x.key], x.unit)} ${x.unit}</td><td class="muted">${S().targets[x.key] ? Math.round((n[x.key] / S().targets[x.key]) * 100) + '%' : ''}</td></tr>`).join('')}</table>
-      </details>` : `<p class="muted small">This food only lists calories and macros.</p>`}
+      <div id="food-numbers">${numbersHTML()}</div>
       <div class="btn-row sticky-actions">
         <button class="btn" id="fav-btn">${store.isFavoriteFood(it) ? '★ Saved' : '☆ Save'}</button>
         <button class="btn primary grow" id="add-btn">Add to ${mealLabel(ctx.meal)}</button>
       </div>`;
-    $('#qty', root).oninput = e => { const v = parseFloat(e.target.value); if (!isNaN(v)) { fav.qty = v; refresh(); } };
+    $('#qty', root).oninput = e => { const v = parseFloat(e.target.value); fav.qty = isNaN(v) ? 0 : v; refresh(); };
     $('#unit', root).onchange = e => {
       const u = +e.target.value;
       if (u === -1 && fav.unit !== -1) fav.qty = Math.round(fav.qty * food.portions[fav.unit].grams);
@@ -904,15 +910,11 @@ function openFood(food, start, opts = {}) {
       toast('Saved. Find it under ★ Saved.');
     };
   };
-  // Update numbers without redrawing the input (keeps the keyboard open).
+  // Only the numbers are redrawn while typing, so the amount box and the phone keyboard stay put.
   const refresh = () => {
-    const keep = $('#qty', root);
-    const pos = keep.selectionStart;
-    const val = keep.value;
-    draw();
-    const q = $('#qty', root);
-    q.value = val; q.focus();
-    try { q.setSelectionRange(pos, pos); } catch {}
+    const box = $('#food-numbers', root);
+    moreOpen = !!$('details', box)?.open;
+    box.innerHTML = numbersHTML();
   };
   draw();
 }
