@@ -65,10 +65,12 @@ export function shiftDay(key, n) {
 
 // An "item" is a food with its nutrients already multiplied out for the amount eaten:
 // { name, brand?, amountLabel, nutrients: {kcal, protein, ...}, source }
-export function addEntry(day, meal, item) {
+// `recent` is the food itself at its normal serving, which is what Recent should remember
+// (not the amount eaten this time).
+export function addEntry(day, meal, item, recent = item) {
   const entry = { id: uid(), meal, time: Date.now(), ...structuredClone(item) };
   (state.log[day] ||= []).push(entry);
-  pushRecent(item);
+  pushRecent(recent);
   save();
   return entry;
 }

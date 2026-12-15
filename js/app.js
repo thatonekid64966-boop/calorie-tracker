@@ -2,7 +2,7 @@ import { NUTRIENTS, BY_KEY, GROUPS, ACTIVITY, GOALS, calculateTargets, addNutrie
 import * as store from './store.js';
 import { searchUSDA, searchOFF, lookupBarcode } from './api.js';
 
-const APP_VERSION = 13; // shown on the Targets page; bump with each update
+const APP_VERSION = 14; // shown on the Targets page; bump with each update
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -365,7 +365,7 @@ function renderFavorites() {
 }
 
 function logFavorite(fav, meal, day = ui.tab === 'today' ? ui.day : store.dayKey()) {
-  const ids = fav.items.map(item => store.addEntry(day, meal, item).id);
+  const ids = fav.items.map(item => store.addEntry(day, meal, item, normalizeSaved(item)).id);
   toast(`Logged ${fav.name} to ${mealLabel(meal)}`, () => { ids.forEach(id => store.removeEntry(day, id)); render(); });
   render();
 }
@@ -638,7 +638,7 @@ function bindAddBody(sheet) {
       openFood({ ...food, name: fav.name }, start);
       return;
     }
-    const ids = fav.items.map(it => store.addEntry(a.day, a.meal, it).id);
+    const ids = fav.items.map(it => store.addEntry(a.day, a.meal, it, normalizeSaved(it)).id);
     const day = a.day;
     closeAllSheets(); render();
     toast(`Logged ${fav.name}`, () => { ids.forEach(id => store.removeEntry(day, id)); render(); });
@@ -801,7 +801,7 @@ function savedVersion(food) {
   const p = food.portions[0];
   const grams = p?.grams || 100;
   return {
-    name: food.name, brand: food.brand, amountLabel: p ? `1 ${p.label}` : '100 g', source: food.source, servings: 1,
+    name: food.name, brand: food.brand, amountLabel: p ? (/^\d/.test(p.label) ? p.label : `1 ${p.label}`) : '100 g', source: food.source, servings: 1,
     nutrients: scaleNutrients(food.per100g, grams / 100), per100g: { ...food.per100g }, grams, ...(p?.grams ? { servingGrams: p.grams } : {}),
   };
 }
@@ -935,7 +935,7 @@ function openFood(food, start, opts = {}) {
     $('#add-btn', root).onclick = () => {
       const it2 = item();
       if (!(fav.qty > 0)) { $('#qty', root).focus(); return; }
-      store.addEntry(ctx.day, ctx.meal, it2);
+      store.addEntry(ctx.day, ctx.meal, it2, savedVersion(food));
       toast(`Added ${it2.name} to ${mealLabel(ctx.meal)}`);
       closeAllSheets(); render();
     };
@@ -1227,6 +1227,8 @@ ensureTargets();
     if (off) { f.items = [{ ...normalizeSaved(it), name: it.name }]; changed = true; }
   }
   const seen = new Set();
+  const asFood = S().recents.map(r => ({ ...normalizeSaved(r), name: r.name }));
+  if (JSON.stringify(asFood) !== JSON.stringify(S().recents)) { S().recents = asFood; changed = true; }
   const recents = S().recents.filter(r => { const k = r.name.toLowerCase() + '|' + (r.brand || ''); if (seen.has(k)) return false; seen.add(k); return true; });
   if (recents.length !== S().recents.length) { S().recents = recents; changed = true; }
   if (changed) store.save();
