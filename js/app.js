@@ -2,7 +2,7 @@ import { NUTRIENTS, BY_KEY, GROUPS, ACTIVITY, GOALS, calculateTargets, addNutrie
 import * as store from './store.js';
 import { searchUSDA, searchOFF, lookupBarcode } from './api.js';
 
-const APP_VERSION = 14; // shown on the Targets page; bump with each update
+const APP_VERSION = 15; // shown on the Targets page; bump with each update
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -476,6 +476,8 @@ function openAdd(meal = defaultMeal(), mode) {
   ui.add.meal = meal;
   if (mode) ui.add.mode = mode;
   ui.add.day = ui.tab === 'today' ? ui.day : store.dayKey();
+  // Start each visit with an empty search so Recent foods show.
+  ui.add.query = ''; ui.add.results = null; ui.add.error = '';
   const sheet = openSheet(`<div class="add-sheet"></div>`, { full: true, onClose: stopScanner });
   renderAdd(sheet);
 }
@@ -801,8 +803,8 @@ function savedVersion(food) {
   const p = food.portions[0];
   const grams = p?.grams || 100;
   return {
-    name: food.name, brand: food.brand, amountLabel: p ? (/^\d/.test(p.label) ? p.label : `1 ${p.label}`) : '100 g', source: food.source, servings: 1,
-    nutrients: scaleNutrients(food.per100g, grams / 100), per100g: { ...food.per100g }, grams, ...(p?.grams ? { servingGrams: p.grams } : {}),
+    name: food.name, brand: food.brand, amountLabel: p ? (/^\d/.test(p.label) ? p.label : `1 ${p.label}`) + (/\d\s*g\)?$/.test(p.label) ? '' : ` (${fmt(p.grams)} g)`) : '100 g', source: food.source, servings: 1,
+    nutrients: scaleNutrients(food.per100g, grams / 100), per100g: { ...food.per100g }, grams, ...(p?.grams ? { servingGrams: p.grams, servingLabel: p.label } : {}),
   };
 }
 
@@ -818,7 +820,7 @@ function foodFromItem(item) {
     const sg = item.servingGrams;
     const grams = (item.grams || 100) * (item.servings || 1);
     return {
-      food: { ...base, per100g: item.per100g, portions: sg ? [{ label: `serving (${fmt(sg)} g)`, grams: sg }] : [] },
+      food: { ...base, per100g: item.per100g, portions: sg ? [{ label: item.servingLabel || `serving (${fmt(sg)} g)`, grams: sg }] : [] },
       // Start at one serving (or 100 g when there is no serving size); change it to what you ate.
       start: sg ? { qty: 1, unit: 0 } : { qty: 100, unit: -1 },
     };
