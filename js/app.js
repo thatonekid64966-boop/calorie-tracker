@@ -2,7 +2,7 @@ import { NUTRIENTS, BY_KEY, GROUPS, ACTIVITY, GOALS, calculateTargets, addNutrie
 import * as store from './store.js';
 import { searchUSDA, searchOFF, lookupBarcode } from './api.js';
 
-const APP_VERSION = 16; // shown on the Targets page; bump with each update
+const APP_VERSION = 17; // shown on the Targets page; bump with each update
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -472,7 +472,8 @@ function readProfileForm() {
 }
 
 // ---------- ADD FOOD SHEET ----------
-function openAdd(meal = defaultMeal(), mode) {
+// meal is only set when adding from a meal's own "+ Add food"; otherwise you pick it when you tap Add.
+function openAdd(meal = null, mode) {
   ui.add.meal = meal;
   if (mode) ui.add.mode = mode;
   ui.add.day = ui.tab === 'today' ? ui.day : store.dayKey();
@@ -488,8 +489,7 @@ function renderAdd(sheet) {
   root.innerHTML = `
     <div class="sheet-head">
       <button class="icon-btn" data-close aria-label="Close">✕</button>
-      <div class="add-title">Add to
-        <select id="add-meal">${MEALS.map(m => `<option value="${m.id}" ${m.id === a.meal ? 'selected' : ''}>${m.label}</option>`).join('')}</select>
+      <div class="add-title">${a.meal ? `Add to ${mealLabel(a.meal)}` : 'Add food'}
         <span class="muted small">${a.day !== store.dayKey() ? '· ' + prettyDay(a.day) : ''}</span>
       </div>
     </div>
@@ -498,7 +498,6 @@ function renderAdd(sheet) {
     </div>
     <div class="add-body">${addBody()}</div>`;
 
-  $('#add-meal', root).onchange = e => { a.meal = e.target.value; };
   $$('.modes button', root).forEach(b => b.onclick = () => { stopScanner(); a.mode = b.dataset.mode; renderAdd(sheet); });
   bindAddBody(sheet);
 }
@@ -640,10 +639,13 @@ function bindAddBody(sheet) {
       openFood({ ...food, name: fav.name }, start);
       return;
     }
-    const ids = fav.items.map(it => store.addEntry(a.day, a.meal, it, normalizeSaved(it)).id);
-    const day = a.day;
-    closeAllSheets(); render();
-    toast(`Logged ${fav.name}`, () => { ids.forEach(id => store.removeEntry(day, id)); render(); });
+    const logTo = meal => {
+      const ids = fav.items.map(it => store.addEntry(a.day, meal, it, normalizeSaved(it)).id);
+      const day = a.day;
+      closeAllSheets(); render();
+      toast(`Logged ${fav.name} to ${mealLabel(meal)}`, () => { ids.forEach(id => store.removeEntry(day, id)); render(); });
+    };
+    if (a.meal) logTo(a.meal); else chooseMeal(logTo);
   });
   if (a.mode === 'quick') {
     $('#quick-form', body).onsubmit = e => {
@@ -850,7 +852,7 @@ function gramsFromLabel(label) {
 // food.perServing (instead of per100g) means we only know one serving, not its weight: no grams option.
 function openFood(food, start, opts = {}) {
   const fav = start ? { ...start } : { qty: food.portions.length ? 1 : 100, unit: food.portions.length ? 0 : -1 };
-  const ctx = { meal: opts.meal || ui.add.meal || defaultMeal(), day: opts.day || ui.add.day || store.dayKey() };
+  const ctx = { meal: opts.meal || ui.add.meal || null, day: opts.day || ui.add.day || store.dayKey() };
   const sheet = openSheet(`<div class="food-sheet"></div>`);
   const root = $('.food-sheet', sheet);
 
@@ -906,11 +908,13 @@ function openFood(food, start, opts = {}) {
         <input id="qty" type="number" inputmode="decimal" value="${fav.qty}" min="0" step="any" aria-label="Amount" onfocus="this.select()">
         <select id="unit">${food.portions.map((p, i) => `<option value="${i}" ${i === fav.unit ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}${food.perServing ? '' : `<option value="-1" ${fav.unit === -1 ? 'selected' : ''}>grams</option>`}</select>
       </div>
-      <label class="form meal-pick">Meal <select id="food-meal">${MEALS.map(m => `<option value="${m.id}" ${m.id === ctx.meal ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>
       <div id="food-numbers">${numbersHTML()}</div>
       <div class="btn-row sticky-actions">
         <button class="btn" id="fav-btn">${store.isFavoriteFood(it) ? '★ Saved' : '☆ Save'}</button>
-        <button class="btn primary grow" id="add-btn">Add to ${mealLabel(ctx.meal)}</button>
+        <button class="btn primary grow" id="add-btn" aria-expanded="false">${ctx.meal ? `Add to ${mealLabel(ctx.meal)}` : 'Add ▾'}</button>
+      </div>
+      <div class="log-menu add-menu" id="add-menu" role="menu" hidden>
+        ${MEALS.map(m => `<button role="menuitem" data-add-meal="${m.id}">${m.label}</button>`).join('')}
       </div>`;
     $('#qty', root).oninput = e => { const v = parseFloat(e.target.value); fav.qty = isNaN(v) ? 0 : v; refresh(); };
     $('#unit', root).onchange = e => {
@@ -933,14 +937,22 @@ function openFood(food, start, opts = {}) {
       draw();
       toast(`Serving size set to ${fmt(sg)} g`);
     };
-    $('#food-meal', root).onchange = e => { ctx.meal = e.target.value; ui.add.meal = ctx.meal; $('#add-btn', root).textContent = `Add to ${mealLabel(ctx.meal)}`; };
-    $('#add-btn', root).onclick = () => {
+    const addTo = meal => {
       const it2 = item();
-      if (!(fav.qty > 0)) { $('#qty', root).focus(); return; }
-      store.addEntry(ctx.day, ctx.meal, it2, savedVersion(food));
-      toast(`Added ${it2.name} to ${mealLabel(ctx.meal)}`);
+      store.addEntry(ctx.day, meal, it2, savedVersion(food));
+      toast(`Added ${it2.name} to ${mealLabel(meal)}`);
       closeAllSheets(); render();
     };
+    $('#add-btn', root).onclick = () => {
+      if (!(fav.qty > 0)) { $('#qty', root).focus(); return; }
+      if (ctx.meal) return addTo(ctx.meal);
+      // No meal chosen yet: show the list of meals to pick from.
+      const menu = $('#add-menu', root);
+      menu.hidden = !menu.hidden;
+      $('#add-btn', root).textContent = menu.hidden ? 'Add ▾' : 'Add ▴';
+      if (!menu.hidden) menu.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    };
+    $$('[data-add-meal]', root).forEach(b => b.onclick = () => addTo(b.dataset.addMeal));
     $('#fav-btn', root).onclick = () => {
       const it2 = item();
       if (store.isFavoriteFood(it2)) return;
@@ -1068,6 +1080,13 @@ function openEntry(id) {
   draw();
 }
 
+function chooseMeal(fn) {
+  const sheet = openSheet(`<div class="pad"><h2>Add to which meal?</h2>
+    <div class="log-menu">${MEALS.map(m => `<button data-m="${m.id}">${m.label}</button>`).join('')}</div>
+    <button class="btn wide" data-close>Cancel</button></div>`);
+  $$('[data-m]', sheet).forEach(b => b.onclick = () => { closeSheet(sheet); fn(b.dataset.m); });
+}
+
 function saveMealFavorite(mealId) {
   const list = (S().log[ui.day] || []).filter(e => e.meal === mealId);
   const sheet = openSheet(`<div class="pad">
@@ -1149,7 +1168,7 @@ function bindView() {
         } else logFavorite(f, el.dataset.meal, store.dayKey());
         break;
       }
-      case 'new-food': openAdd(defaultMeal(), 'quick'); break;
+      case 'new-food': openAdd(null, 'quick'); break;
       case 'del-fav': {
         const f = s.favorites.find(x => x.id === el.dataset.id);
         store.removeFavorite(f.id); render();
@@ -1236,7 +1255,7 @@ ensureTargets();
   if (changed) store.save();
 })();
 $$('.tabbar [data-tab]').forEach(b => b.onclick = () => setTab(b.dataset.tab));
-$('#fab').onclick = () => openAdd(defaultMeal());
+$('#fab').onclick = () => openAdd(null);
 render();
 
 // Day rolls over while the app stays open.
