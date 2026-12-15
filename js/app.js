@@ -2,7 +2,7 @@ import { NUTRIENTS, BY_KEY, GROUPS, ACTIVITY, GOALS, calculateTargets, addNutrie
 import * as store from './store.js';
 import { searchUSDA, searchOFF, lookupBarcode } from './api.js';
 
-const APP_VERSION = 12; // shown on the Targets page; bump with each update
+const APP_VERSION = 13; // shown on the Targets page; bump with each update
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -826,7 +826,23 @@ function foodFromItem(item) {
   if (item.servingNutrients) {
     return { food: { ...base, perServing: item.servingNutrients, portions: [{ label: item.servingLabel || 'serving' }] }, start: { qty: 1, unit: 0 } };
   }
+  // Older entries only kept the total for the amount eaten. If that amount was written in grams
+  // (like "192 g" or "2 × 1 cup (240 g)"), work out the food per 100 g so any number of grams can be used.
+  const g = gramsFromLabel(item.amountLabel);
+  if (g) {
+    const per100g = scaleNutrients(item.nutrients, 100 / g);
+    return { food: { ...base, per100g, portions: [] }, start: { qty: 100, unit: -1 } };
+  }
   return { food: { ...base, perServing: item.nutrients, portions: [{ label: item.amountLabel || 'serving' }] }, start: { qty: 1, unit: 0 } };
+}
+
+function gramsFromLabel(label) {
+  if (!label) return null;
+  let m = label.match(/^\s*([\d.]+)\s*g\s*$/i);
+  if (m) return parseFloat(m[1]) || null;
+  m = label.match(/^\s*([\d.]+)\s*×.*\(([\d.]+)\s*g\)\s*$/i);
+  if (m) return (parseFloat(m[1]) * parseFloat(m[2])) || null;
+  return null;
 }
 
 // food.perServing (instead of per100g) means we only know one serving, not its weight: no grams option.
@@ -876,6 +892,14 @@ function openFood(food, start, opts = {}) {
       ${food.brand ? `<div class="muted">${esc(food.brand)}${food.packageSize ? ' · ' + esc(food.packageSize) : ''}</div>` : ''}
       ${opts.note ? `<p class="note">${esc(opts.note)}</p>` : ''}
       <h3 class="group-h">How much did you eat?</h3>
+      <div class="serving-info">
+        <span class="muted small">${food.perServing ? 'Serving size: not set' : food.portions[0]?.grams ? `1 ${esc(food.portions[0].label)}` : 'Serving size: not set'}</span>
+        <button class="link small" id="set-serving">${(food.portions[0]?.grams) ? 'Change serving size' : 'Set serving size'}</button>
+      </div>
+      <form class="search-row" id="serving-form" hidden>
+        <input id="serving-g" type="number" inputmode="decimal" step="any" placeholder="${food.perServing ? 'This serving weighs … g' : 'Serving size in grams'}">
+        <button class="btn" type="submit">Save</button>
+      </form>
       <div class="amount-row">
         <input id="qty" type="number" inputmode="decimal" value="${fav.qty}" min="0" step="any" aria-label="Amount" onfocus="this.select()">
         <select id="unit">${food.portions.map((p, i) => `<option value="${i}" ${i === fav.unit ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}${food.perServing ? '' : `<option value="-1" ${fav.unit === -1 ? 'selected' : ''}>grams</option>`}</select>
@@ -893,6 +917,19 @@ function openFood(food, start, opts = {}) {
       else if (u !== -1 && fav.unit === -1) fav.qty = 1;
       fav.unit = u;
       draw();
+    };
+    $('#set-serving', root).onclick = () => { const f = $('#serving-form', root); f.hidden = !f.hidden; if (!f.hidden) $('#serving-g', root).focus(); };
+    $('#serving-form', root).onsubmit = e => {
+      e.preventDefault();
+      const sg = parseFloat($('#serving-g', root).value);
+      if (!(sg > 0)) return;
+      if (food.perServing) { food.per100g = scaleNutrients(food.perServing, 100 / sg); delete food.perServing; }
+      food.portions = [{ label: `serving (${fmt(sg)} g)`, grams: sg }];
+      fav.qty = 1; fav.unit = 0;
+      // Remember it for next time: update this food in Saved foods and Recent.
+      store.updateFoodEverywhere(food.name, food.brand, savedVersion(food));
+      draw();
+      toast(`Serving size set to ${fmt(sg)} g`);
     };
     $('#food-meal', root).onchange = e => { ctx.meal = e.target.value; ui.add.meal = ctx.meal; $('#add-btn', root).textContent = `Add to ${mealLabel(ctx.meal)}`; };
     $('#add-btn', root).onclick = () => {
@@ -1185,7 +1222,8 @@ ensureTargets();
   for (const f of S().favorites) {
     const it = f.items[0];
     if (f.kind !== 'food' || !it) continue;
-    const off = it.servingGrams ? Math.abs((it.grams || 0) * (it.servings || 1) - it.servingGrams) > 0.01 : (it.servings || 1) !== 1 || (it.servingQty || 1) !== 1;
+    const legacyGrams = !it.per100g && !it.servingNutrients && gramsFromLabel(it.amountLabel);
+    const off = legacyGrams ? true : it.servingGrams ? Math.abs((it.grams || 0) * (it.servings || 1) - it.servingGrams) > 0.01 : (it.servings || 1) !== 1 || (it.servingQty || 1) !== 1;
     if (off) { f.items = [{ ...normalizeSaved(it), name: it.name }]; changed = true; }
   }
   const seen = new Set();

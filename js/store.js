@@ -115,6 +115,18 @@ export function saveTypedFood(item) {
   save();
 }
 
+// Replace a food's saved details (e.g. a new serving size) in Saved foods and Recent.
+export function updateFoodEverywhere(name, brand, item) {
+  const same = x => x && x.name?.toLowerCase() === name.toLowerCase() && (x.brand || '') === (brand || '');
+  let found = false;
+  for (const f of state.favorites) {
+    if (f.kind === 'food' && same(f.items[0])) { f.items = [{ ...structuredClone(item), name: f.items[0].name }]; found = true; }
+  }
+  state.recents = state.recents.map(r => (same(r) ? structuredClone(item) : r));
+  save();
+  return found;
+}
+
 export function exportData() {
   return JSON.stringify(state, null, 2);
 }
