@@ -2,7 +2,7 @@ import { NUTRIENTS, BY_KEY, GROUPS, ACTIVITY, GOALS, calculateTargets, addNutrie
 import * as store from './store.js';
 import { searchUSDA, searchOFF, lookupBarcode } from './api.js';
 
-const APP_VERSION = 15; // shown on the Targets page; bump with each update
+const APP_VERSION = 16; // shown on the Targets page; bump with each update
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -391,24 +391,24 @@ function renderSettings() {
     ${!manual ? `
     <form id="profile-form" class="form">
       <label>Sex <select name="sex"><option value="male" ${p.sex === 'male' ? 'selected' : ''}>Male</option><option value="female" ${p.sex === 'female' ? 'selected' : ''}>Female</option></select></label>
-      <label>Age <input name="age" type="number" inputmode="numeric" min="13" max="100" value="${p.age}"></label>
+      <label>Age <input name="age" type="number" step="any" inputmode="numeric" min="13" max="100" value="${p.age}"></label>
       <div class="label-row">Height
         <span class="unit-toggle"><button type="button" class="${p.heightUnit === 'in' ? 'on' : ''}" data-act="hu" data-u="in">ft/in</button><button type="button" class="${p.heightUnit === 'cm' ? 'on' : ''}" data-act="hu" data-u="cm">cm</button></span>
       </div>
       ${p.heightUnit === 'in'
-        ? `<div class="two"><label>Feet <input name="heightFt" type="number" inputmode="numeric" value="${p.heightFt}"></label><label>Inches <input name="heightIn" type="number" inputmode="decimal" value="${p.heightIn}"></label></div>`
-        : `<label>Centimeters <input name="heightCm" type="number" inputmode="decimal" value="${p.heightCm}"></label>`}
+        ? `<div class="two"><label>Feet <input name="heightFt" type="number" step="any" inputmode="numeric" value="${p.heightFt}"></label><label>Inches <input name="heightIn" type="number" step="any" inputmode="decimal" value="${p.heightIn}"></label></div>`
+        : `<label>Centimeters <input name="heightCm" type="number" step="any" inputmode="decimal" value="${p.heightCm}"></label>`}
       <div class="label-row">Weight
         <span class="unit-toggle"><button type="button" class="${p.weightUnit === 'lb' ? 'on' : ''}" data-act="wu" data-u="lb">lb</button><button type="button" class="${p.weightUnit === 'kg' ? 'on' : ''}" data-act="wu" data-u="kg">kg</button></span>
       </div>
-      <label><input name="weight" type="number" inputmode="decimal" value="${p.weight}" aria-label="Weight"></label>
+      <label><input name="weight" type="number" step="any" inputmode="decimal" value="${p.weight}" aria-label="Weight"></label>
       <label>Activity level <select name="activity">${opt(ACTIVITY, p.activity)}</select></label>
       <label>Goal <select name="goal">${opt(GOALS, p.goal)}</select></label>
       <div class="label-row">Macro split (% of calories)</div>
       <div class="three">
-        <label>Protein <input name="sp" type="number" inputmode="numeric" value="${p.split.protein}"></label>
-        <label>Carbs <input name="sc" type="number" inputmode="numeric" value="${p.split.carbs}"></label>
-        <label>Fat <input name="sf" type="number" inputmode="numeric" value="${p.split.fat}"></label>
+        <label>Protein <input name="sp" type="number" step="any" inputmode="numeric" value="${p.split.protein}"></label>
+        <label>Carbs <input name="sc" type="number" step="any" inputmode="numeric" value="${p.split.carbs}"></label>
+        <label>Fat <input name="sf" type="number" step="any" inputmode="numeric" value="${p.split.fat}"></label>
       </div>
       <p class="muted small" id="split-msg">${p.split.protein + p.split.carbs + p.split.fat !== 100 ? '⚠ These should add up to 100.' : ''}</p>
     </form>
@@ -449,7 +449,7 @@ function renderSettings() {
 
 function targetInput(k, v) {
   const n = BY_KEY[k];
-  return `<label class="tline"><span>${esc(n.label)}</span><span class="tin"><input name="${k}" type="number" inputmode="decimal" value="${v ?? ''}"><span class="muted">${n.unit}</span></span></label>`;
+  return `<label class="tline"><span>${esc(n.label)}</span><span class="tin"><input name="${k}" type="number" step="any" inputmode="decimal" value="${v ?? ''}"><span class="muted">${n.unit}</span></span></label>`;
 }
 
 function readProfileForm() {
@@ -540,19 +540,19 @@ function addBody() {
     return `
       <form id="quick-form" class="form">
         <label>Food name <input name="name" required placeholder="e.g. Homemade chili"></label>
-        <label>Serving size in grams (from the label, optional) <input name="servingGrams" type="number" inputmode="decimal" placeholder="e.g. 112"></label>
+        <label>Serving size in grams (from the label, optional) <input name="servingGrams" type="number" step="any" inputmode="decimal" placeholder="e.g. 112"></label>
         <h3 class="group-h">Nutrition for one serving</h3>
         <div class="two">
-          <label>Calories <input name="kcal" type="number" inputmode="decimal" required></label>
-          <label>Protein (g) <input name="protein" type="number" inputmode="decimal"></label>
+          <label>Calories <input name="kcal" type="number" step="any" inputmode="decimal" required></label>
+          <label>Protein (g) <input name="protein" type="number" step="any" inputmode="decimal"></label>
         </div>
         <div class="two">
-          <label>Carbs (g) <input name="carbs" type="number" inputmode="decimal"></label>
-          <label>Fat (g) <input name="fat" type="number" inputmode="decimal"></label>
+          <label>Carbs (g) <input name="carbs" type="number" step="any" inputmode="decimal"></label>
+          <label>Fat (g) <input name="fat" type="number" step="any" inputmode="decimal"></label>
         </div>
         <details>
           <summary>More nutrients (fiber, sugar, sodium, vitamins…)</summary>
-          ${NUTRIENTS.filter(n => n.group !== 'main').map(n => `<label class="tline"><span>${esc(n.label)}</span><span class="tin"><input name="${n.key}" type="number" inputmode="decimal"><span class="muted">${n.unit}</span></span></label>`).join('')}
+          ${NUTRIENTS.filter(n => n.group !== 'main').map(n => `<label class="tline"><span>${esc(n.label)}</span><span class="tin"><input name="${n.key}" type="number" step="any" inputmode="decimal"><span class="muted">${n.unit}</span></span></label>`).join('')}
         </details>
         <p class="muted small">The food is saved to ★ Saved so you can log it any time. You'll pick how much you ate (servings or grams) when you log it.</p>
         <button class="btn primary wide" type="submit">Save food</button>
@@ -1007,7 +1007,7 @@ function openEntry(id) {
         <details class="to-grams">
           <summary>Set a serving size to change it by grams</summary>
           <p class="muted small">What is one serving in grams? (Check the serving size on the label.)</p>
-          <div class="search-row"><input id="label-grams" type="number" inputmode="decimal" placeholder="e.g. 100"><button class="btn" id="use-grams">Use it</button></div>
+          <div class="search-row"><input id="label-grams" type="number" step="any" inputmode="decimal" placeholder="e.g. 100"><button class="btn" id="use-grams">Use it</button></div>
         </details>
       `}
       <label class="form">Meal <select id="meal">${MEALS.map(m => `<option value="${m.id}" ${m.id === meal ? 'selected' : ''}>${m.label}</option>`).join('')}</select></label>
