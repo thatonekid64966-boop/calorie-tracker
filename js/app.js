@@ -514,7 +514,7 @@ function addBody() {
         <button class="${a.source === 'off' ? 'on' : ''}" data-src="off">Packaged &amp; brands</button>
       </div>
       <div id="results">${resultsHTML()}</div>
-      ${!a.query && recents.length ? `<h3 class="group-h">Recent</h3>${recents.slice(0, 15).map((r, i) => itemRow(r, `data-recent="${i}"`)).join('')}` : ''}`;
+      ${!a.query && recents.length ? `<h3 class="group-h">Recent</h3>${recents.slice(0, 15).map((r, i) => itemRow(normalizeSaved(r), `data-recent="${i}"`)).join('')}` : ''}`;
   }
   if (a.mode === 'scan') {
     return `
@@ -565,7 +565,7 @@ function addBody() {
       return `<button class="result" data-fav="${f.id}"><span class="entry-main"><span class="entry-name">${f.kind === 'meal' ? '🍽 ' : '★ '}${esc(f.name)}</span>
       <span class="muted small">${f.kind === 'meal' ? f.items.length + ' foods' : esc(f.items[0]?.amountLabel || '')}</span></span><span class="entry-kcal">${Math.round(tot.kcal || 0)}</span></button>`;
     }).join('')}
-    ${recents.length ? `<h3 class="group-h">Recent</h3>${recents.slice(0, 20).map((r, i) => itemRow(r, `data-recent="${i}"`)).join('')}` : ''}`;
+    ${recents.length ? `<h3 class="group-h">Recent</h3>${recents.slice(0, 20).map((r, i) => itemRow(normalizeSaved(r), `data-recent="${i}"`)).join('')}` : ''}`;
 }
 
 function itemRow(item, attrs) {
@@ -795,7 +795,7 @@ async function stopScanner() {
 function savedVersion(food) {
   if (food.perServing) {
     const label = food.portions[0].label;
-    return { name: food.name, brand: food.brand, amountLabel: label, source: food.source, servings: 1, nutrients: { ...food.perServing }, servingNutrients: { ...food.perServing }, servingLabel: label, servingQty: 1 };
+    return { name: food.name, brand: food.brand, amountLabel: /^\d/.test(label) ? label : `1 ${label}`, source: food.source, servings: 1, nutrients: { ...food.perServing }, servingNutrients: { ...food.perServing }, servingLabel: label, servingQty: 1 };
   }
   const p = food.portions[0];
   const grams = p?.grams || 100;
@@ -818,13 +818,14 @@ function foodFromItem(item) {
     const grams = (item.grams || 100) * (item.servings || 1);
     return {
       food: { ...base, per100g: item.per100g, portions: sg ? [{ label: `serving (${fmt(sg)} g)`, grams: sg }] : [] },
-      start: sg && !/^[\d.,]+ g$/.test(item.amountLabel || '') ? { qty: Math.round((grams / sg) * 100) / 100, unit: 0 } : { qty: grams, unit: -1 },
+      // Start at one serving (or 100 g when there is no serving size); change it to what you ate.
+      start: sg ? { qty: 1, unit: 0 } : { qty: 100, unit: -1 },
     };
   }
   if (item.servingNutrients) {
-    return { food: { ...base, perServing: item.servingNutrients, portions: [{ label: item.servingLabel || 'serving' }] }, start: { qty: (item.servingQty || 1) * (item.servings || 1), unit: 0 } };
+    return { food: { ...base, perServing: item.servingNutrients, portions: [{ label: item.servingLabel || 'serving' }] }, start: { qty: 1, unit: 0 } };
   }
-  return { food: { ...base, perServing: item.nutrients, portions: [{ label: item.amountLabel || 'serving' }] }, start: { qty: item.servings || 1, unit: 0 } };
+  return { food: { ...base, perServing: item.nutrients, portions: [{ label: item.amountLabel || 'serving' }] }, start: { qty: 1, unit: 0 } };
 }
 
 // food.perServing (instead of per100g) means we only know one serving, not its weight: no grams option.
@@ -1185,6 +1186,9 @@ ensureTargets();
     const off = it.servingGrams ? Math.abs((it.grams || 0) * (it.servings || 1) - it.servingGrams) > 0.01 : (it.servings || 1) !== 1 || (it.servingQty || 1) !== 1;
     if (off) { f.items = [{ ...normalizeSaved(it), name: it.name }]; changed = true; }
   }
+  const seen = new Set();
+  const recents = S().recents.filter(r => { const k = r.name.toLowerCase() + '|' + (r.brand || ''); if (seen.has(k)) return false; seen.add(k); return true; });
+  if (recents.length !== S().recents.length) { S().recents = recents; changed = true; }
   if (changed) store.save();
 })();
 $$('.tabbar [data-tab]').forEach(b => b.onclick = () => setTab(b.dataset.tab));

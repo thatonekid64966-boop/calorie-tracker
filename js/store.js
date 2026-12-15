@@ -87,8 +87,9 @@ export function removeEntry(day, id) {
 }
 
 function pushRecent(item) {
-  const sig = item.name + '|' + (item.amountLabel || '');
-  state.recents = [structuredClone(item), ...state.recents.filter(r => r.name + '|' + (r.amountLabel || '') !== sig)].slice(0, 30);
+  // One entry per food, whatever amount was eaten.
+  const sig = item.name.toLowerCase() + '|' + (item.brand || '');
+  state.recents = [structuredClone(item), ...state.recents.filter(r => r.name.toLowerCase() + '|' + (r.brand || '') !== sig)].slice(0, 30);
 }
 
 export function addFavorite(fav) {
